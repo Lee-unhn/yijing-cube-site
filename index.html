@@ -1,0 +1,1357 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>六爻立方</title>
+<style>
+  /* 2026-11-29 設計稿 v2 定版（Lee 核可方向）：宣紙＋墨＋朱砂；一個畫面一件事；立方體每一步都配白話說明。
+     版面分三個階段（body 的 class）：ask＝問事、cast＝起卦中與選處境、focus＝解卦完成。
+     字型：會隨卦變動的字（卦名、爻辭、解讀）一律楷書；行書字型 STXingkai 是簡體字型，64 卦名有 29 個缺字，只用在固定的標題。
+     上雲時要改成可隨網站送出的開放授權楷書字型（Windows 內建字型不能隨網站送出），見 docs/P6_上線決策備忘.md。 */
+  :root {
+    --paper: #f3ede0; --paper2: #ebe3d2; --card: rgba(255,255,255,.55);
+    --ink: #1d1a16; --ink2: #4a443b; --ink3: #8a8172; --line: #d6ccb7;
+    --cinnabar: #b8322a; --jade: #3f7f6b; --gold: #a8782a;
+    --kai: "TW-Kai", "DFKai-SB", "BiauKai", "STKaiti", "Kaiti TC", "Noto Serif TC", serif;
+    --brush: "STXingkai", "DFKai-SB", "BiauKai", "STKaiti", serif;
+    --serif: "Noto Serif TC", "Source Han Serif TC", "PMingLiU", serif;
+    --sans: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; color: var(--ink); font-family: var(--sans); }
+  html { background: var(--paper2); }
+  body { background: radial-gradient(ellipse at 50% 38%, #f8f3e8 0%, var(--paper) 55%, var(--paper2) 100%) fixed;
+         display: grid; grid-template-columns: 1fr 440px; grid-template-areas: "stage aside"; height: 100vh; overflow: hidden; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .3; z-index: 0;
+         background-image: radial-gradient(rgba(120,100,70,.18) 1px, transparent 1.2px); background-size: 7px 7px; }
+  #mast { grid-area: mast; display: none; text-align: center; position: relative; z-index: 1; }
+  #stage { grid-area: stage; position: relative; overflow: hidden; cursor: grab; z-index: 1; min-height: 0; }
+  #stage:active { cursor: grabbing; }
+  aside { grid-area: aside; position: relative; z-index: 1; overflow-y: auto; padding: 30px 30px 40px;
+          border-left: 1px solid var(--line); background: rgba(255,253,247,.35); }
+  canvas { display: block; width: 100%; height: 100%; }
+  /* 3D 立方體（three.js）畫在 #gl，字與滑鼠提示仍畫在上面的 #cv；沒有 WebGL 時 #gl 不用，#cv 照舊畫 2D */
+  #cubeBox { position: relative; width: 100%; height: 100%; }
+  #gl { position: absolute; inset: 0; }
+  #cv { position: relative; }
+  #coinCanvas { display: none; width: min(620px, 92%); height: 380px; }
+  .toss.three #coinCanvas { display: block; }
+  .toss.three .coins3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }   /* 給螢幕閱讀器的三枚銅錢結果 */
+  .stage-label { position: absolute; left: 30px; top: 26px; pointer-events: none; }
+  .stage-label .big { font-family: var(--kai); font-weight: 700; font-size: 44px; letter-spacing: .12em; }
+  .stage-label .small { font-size: 14px; color: var(--ink2); margin-top: 4px; letter-spacing: .05em; }
+  .brand { position: absolute; left: 30px; bottom: 22px; font-size: 12px; color: var(--ink3); pointer-events: none; letter-spacing: .4em; }
+  #tip { position: absolute; pointer-events: none; background: #fffdf7; border: 1px solid var(--ink); color: var(--ink);
+         padding: 6px 10px; font-size: 13px; border-radius: 4px; display: none; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+
+  /* ---- 標題（只在問事畫面） ---- */
+  #mast .tagline { font-size: 12px; letter-spacing: .5em; color: var(--ink3); padding-top: 18px; }
+  #mast h1 { font-family: var(--brush); font-weight: 400; font-size: clamp(54px, 9vh, 88px); margin: 8px 0 0; letter-spacing: .15em; line-height: 1.15; }
+  #mast .seal { display: inline-block; vertical-align: top; margin: .3em 0 0 .2em; width: 50px; height: 50px; border: 3px solid var(--cinnabar);
+         color: var(--cinnabar); font-family: var(--kai); font-size: 17px; line-height: 20px; padding: 3px; letter-spacing: 0; transform: rotate(-4deg); }
+  #mast .sub { font-family: var(--serif); font-size: 16px; color: var(--ink2); margin-top: 4px; letter-spacing: .1em; padding: 0 16px; }
+
+  /* ---- 問事 ---- */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chips button { padding: 5px 14px; font-size: 14px; border-radius: 999px; background: rgba(255,255,255,.35); border-color: var(--line); color: var(--ink2); }
+  .chips button.on { border-color: var(--ink); color: var(--ink); background: rgba(255,255,255,.8); }
+  input[type=text] { width: 100%; background: transparent; border: 0; border-bottom: 2px solid var(--ink); color: var(--ink);
+         padding: 8px 4px; font-size: 22px; font-family: var(--serif); border-radius: 0; outline: none; }
+  input[type=text]::placeholder { color: var(--ink3); }
+  input[type=text]:disabled { border-bottom-color: var(--line); font-size: 17px; color: var(--ink2); }
+  .modes { display: flex; gap: 0; margin-top: 14px; font-size: 13px; color: var(--ink3); align-items: center; }
+  .modes::before { content: "起卦方式："; }
+  .modes button { padding: 2px 10px; font-size: 13px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; color: var(--ink3); background: none; }
+  .modes button.on { color: var(--ink); border-bottom-color: var(--ink); }
+  .hint { font-size: 13px; color: var(--ink2); margin-top: 8px; min-height: 18px; line-height: 1.6; }
+  .hint.warn { color: var(--cinnabar); }
+  .row { display: flex; gap: 12px; margin: 16px 0 10px; }
+  button { font-family: inherit; font-size: 14px; border-radius: 2px; padding: 10px 14px; cursor: pointer;
+           border: 1px solid var(--ink); background: transparent; color: var(--ink); }
+  button.primary { background: var(--cinnabar); border-color: var(--cinnabar); color: #fff7ee; flex: 1; font-family: var(--serif); font-size: 17px; letter-spacing: .25em; }
+  button:disabled { opacity: .35; cursor: default; }
+  button:not(:disabled):hover { filter: brightness(1.08); }
+  .row button:not(.primary) { font-family: var(--serif); letter-spacing: .1em; }
+  .how { font-size: 13px; color: var(--ink3); line-height: 1.7; }
+  .crisis { border: 1px solid var(--cinnabar); color: var(--ink); background: rgba(184,50,42,.06); padding: 10px 14px;
+            border-radius: 4px; margin-bottom: 14px; font-size: 14px; line-height: 1.6; }
+  .crisis b { color: var(--cinnabar); font-size: 16px; }
+
+  /* ---- 起卦中：每一擲都說明立方體在做什麼 ---- */
+  .castinfo { margin-bottom: 18px; }
+  .castinfo .step { font-size: 13px; letter-spacing: .4em; color: var(--ink3); }
+  .castinfo .big { font-family: var(--kai); font-weight: 700; font-size: 40px; margin: 6px 0 6px; letter-spacing: .05em; }
+  .castinfo .big .mv { color: var(--cinnabar); }
+  .castinfo .explain { font-family: var(--serif); font-size: 17px; line-height: 1.9; }
+  .castinfo .explain em { font-style: normal; color: var(--cinnabar); }
+  .castinfo .count { margin-top: 10px; font-size: 14px; color: var(--ink2); line-height: 1.7; }
+  .castinfo .count .seq { white-space: nowrap; color: var(--ink3); }
+  .castinfo .count b { font-family: var(--kai); font-size: 28px; color: var(--cinnabar); margin: 0 4px; }
+  .lines { display: flex; flex-direction: column-reverse; gap: 7px; margin-bottom: 8px; }
+  .lrow { display: grid; grid-template-columns: 44px 64px 1fr 64px; align-items: center; gap: 10px; height: 24px; font-size: 13px; color: var(--ink2); }
+  .lrow.empty { opacity: .3; }
+  .glyph { height: 11px; position: relative; }
+  .glyph i { position: absolute; top: 0; height: 11px; background: var(--ink); border-radius: 1px; }
+  .lrow.empty .glyph i { background: transparent; border: 1px dashed var(--ink3); }
+  .lrow.moving .glyph i { background: var(--cinnabar); }
+  .coins { letter-spacing: 2px; font-size: 12px; }
+  .lname { text-align: right; }
+  .lrow.moving .lname { color: var(--cinnabar); }
+
+  /* ---- 擲銅錢 ---- */
+  .toss { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+          background: radial-gradient(circle at 50% 45%, rgba(243,237,224,.6), rgba(235,227,210,.94)); z-index: 5; pointer-events: none; }
+  .toss.show { display: flex; }
+  .coins3 { display: flex; gap: 28px; perspective: 700px; }
+  .coin { width: 84px; height: 84px; position: relative; transform-style: preserve-3d; }
+  .coin.spin { animation: drop .9s cubic-bezier(.2,.7,.3,1) both; }
+  @keyframes drop { 0% { translate: 0 -90px; } 70% { translate: 0 6px; } 100% { translate: 0 0; } }
+  .coin .face { position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden;
+                background: radial-gradient(circle at 35% 30%, #e9cf88, #b38a3a 60%, #7a5a26);
+                box-shadow: inset 0 0 0 4px #7a5c2b, inset 0 0 0 7px #c9a463, 0 6px 14px rgba(60,40,10,.35); }
+  .coin .face::after { content: ""; position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
+                       background: var(--paper); box-shadow: 0 0 0 3px #7a5c2b; }
+  .coin .zi span { position: absolute; font-family: var(--kai); font-size: 16px; color: #3d2c10; font-weight: 700; }
+  .coin .zi .t { top: 9px; left: 50%; translate: -50% 0; } .coin .zi .b { bottom: 9px; left: 50%; translate: -50% 0; }
+  .coin .zi .l { left: 11px; top: 50%; translate: 0 -50%; } .coin .zi .r { right: 11px; top: 50%; translate: 0 -50%; }
+  .coin .bei { transform: rotateY(180deg); }
+  .toss .verdict { margin-top: 26px; font-family: var(--kai); font-weight: 700; font-size: 26px; letter-spacing: .15em; min-height: 34px; }
+  .toss .verdict .mv { color: var(--cinnabar); }
+
+  /* ---- 結果細節（收在「卦象細節」裡） ---- */
+  .result { margin-top: 18px; display: none; }
+  .card { border: 1px solid var(--line); border-radius: 4px; padding: 16px; margin-bottom: 14px; background: var(--card); }
+  .card .head { display: flex; align-items: center; gap: 14px; }
+  .card .hx { font-size: 46px; line-height: 1; }
+  .card.zhi .hx { color: var(--jade); }
+  .card .tag { font-size: 12px; color: var(--ink3); letter-spacing: .1em; }
+  .card .nm { font-family: var(--kai); font-weight: 700; font-size: 26px; letter-spacing: .1em; }
+  .card .full { font-size: 13px; color: var(--ink2); }
+  .text { font-family: var(--serif); font-size: 16px; line-height: 1.8; margin-top: 12px; }
+  .text .lbl { color: var(--cinnabar); margin-right: 6px; }
+  .note { font-size: 13px; color: var(--ink2); line-height: 1.7; margin-top: 6px; }
+  .read { border-left: 3px solid var(--cinnabar); padding: 10px 14px; background: rgba(184,50,42,.05); margin-bottom: 14px; }
+  .read .rule { font-size: 12px; color: var(--ink2); margin-bottom: 4px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; font-size: 13px; color: var(--ink2); }
+  details .text { font-size: 15px; color: var(--ink2); }
+  .rel { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+  .rel button { font-size: 13px; padding: 6px 12px; }
+  .rel button.on { border-color: var(--gold); color: var(--gold); }
+  .relnote { font-size: 13px; color: var(--ink2); min-height: 20px; }
+  .tiyong { border: 1px dashed var(--ink3); border-radius: 4px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px; line-height: 1.7; }
+  .tiyong .rel { display: inline-block; color: var(--gold); font-family: var(--kai); font-weight: 700; font-size: 18px; margin: 0 4px; }
+  footer { font-size: 12px; color: var(--ink3); line-height: 1.7; margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; }
+  footer a { color: var(--ink3); }
+
+  /* ---- 第一次使用說明 ---- */
+  .modal { position: fixed; inset: 0; background: rgba(40,34,26,.55); display: none; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
+  .modal.show { display: flex; }
+  .sheet { background: var(--paper); border: 1px solid var(--ink); border-radius: 4px; max-width: 520px; width: 100%; padding: 26px; max-height: 92vh; overflow-y: auto;
+           box-shadow: 0 10px 40px rgba(40,30,10,.35); }
+  .sheet h2 { font-family: var(--kai); font-weight: 700; font-size: 22px; margin: 0 0 6px; letter-spacing: .1em; }
+  .sheet .ver { font-size: 12px; color: var(--ink3); margin-bottom: 14px; }
+  .sheet label { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.7; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .sheet input[type=checkbox] { margin-top: 5px; width: 16px; height: 16px; accent-color: var(--cinnabar); flex: none; }
+  .sheet .foot { font-size: 13px; color: var(--cinnabar); margin: 12px 0 16px; line-height: 1.6; }
+  .sheet button { width: 100%; }
+
+  /* ---- 本機 AI：處境判別＋解讀 ---- */
+  .ai { border: 1px solid var(--line); border-radius: 4px; padding: 16px; margin-bottom: 14px; background: var(--card); }
+  .ai-read { font-size: 15px; line-height: 1.7; }
+  .ai-read .why { font-size: 13px; color: var(--ink2); }
+  .ai-msg { font-size: 14px; color: var(--ink2); line-height: 1.7; }
+  .ai-err { border-left: 3px solid var(--gold); padding: 8px 12px; background: rgba(168,120,42,.08); font-size: 14px; line-height: 1.7; }
+  .pick-l { font-size: 12px; color: var(--ink3); margin: 12px 0 6px; letter-spacing: .3em; }
+  .ai .chips { margin-bottom: 4px; }
+  .ai .hint { font-size: 12px; color: var(--ink2); margin: 2px 0 4px; }
+  .ai #jie { width: 100%; margin-top: 14px; }
+  .reading { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .reading .headline { font-family: var(--serif); font-size: 17px; line-height: 1.8; }
+  .reading .ctl { font-size: 15px; line-height: 1.8; margin-top: 6px; color: var(--ink2); }
+  .reading .part { margin-top: 12px; }
+  .reading .role { font-size: 12px; color: var(--cinnabar); letter-spacing: .1em; }
+  .reading .orig { font-family: var(--kai); font-size: 17px; margin: 4px 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--ink2); }
+  .reading .ptext { font-size: 15px; line-height: 1.8; }
+  .reading .missing-note { font-size: 13px; color: var(--gold); }
+  /* 檢視切換做成文字連結：重點／漫畫／完整（含原文） */
+  .viewtoggle { display: flex; gap: 18px; margin: 6px 0 14px; }
+  .viewtoggle button { padding: 2px 0; font-size: 14px; border: 0; border-bottom: 1px solid var(--ink3); border-radius: 0; color: var(--ink2); background: none; }
+  .viewtoggle button.on { color: var(--cinnabar); border-bottom: 2px solid var(--cinnabar); }
+  /* 漫畫解卦師 */
+  .comic { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .panel { position: relative; border: 2px solid var(--ink); border-radius: 2px; overflow: hidden; background: #e9e1cf; transition: opacity .3s, border-color .3s; }
+  .panel.dim { opacity: .45; }
+  .panel.speaking { border-color: var(--cinnabar); opacity: 1; }
+  .panel img { display: block; width: 100%; aspect-ratio: 416 / 608; object-fit: cover; object-position: top; }
+  .panel .cap { position: absolute; left: 6px; top: 6px; font-size: 11px; background: rgba(29,26,22,.78); color: #f3ede0; padding: 2px 6px; border-radius: 2px; }
+  .panel .bubble { position: absolute; left: 6px; right: 6px; bottom: 6px; background: #fffdf7; color: var(--ink); font-family: var(--serif); font-size: 13px; line-height: 1.6;
+    padding: 7px 9px; border-radius: 12px; border: 1px solid var(--ink); box-shadow: 0 2px 6px rgba(0,0,0,.18); max-height: 46%; overflow: auto; }
+  .panel .bubble.wait { color: var(--ink3); font-style: italic; }
+  .panel.wide { grid-column: 1 / -1; }
+  .panel.wide img { aspect-ratio: 16 / 10; }
+  .comic-credit { font-size: 11px; color: var(--ink3); margin-top: 6px; }
+  /* 語音 */
+  .voicebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 13px; color: var(--ink2); }
+  .voicebar .vlabel { background: rgba(29,26,22,.86); color: #f3ede0; border-radius: 999px; padding: 3px 12px; font-size: 12px; letter-spacing: .05em; }
+  .voicebar button { padding: 4px 14px; font-size: 13px; border-radius: 999px; }
+  .reading .speaking { background: rgba(63,127,107,.10); box-shadow: -3px 0 0 var(--jade); }
+
+  /* ---- 重點檢視：一句話（爻辭）→ 解卦 → 解方，右邊是解卦師 ---- */
+  .brief { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 28px; align-items: start; }
+  .brief .bhexes { display: flex; align-items: center; gap: 18px; margin: 4px 0 14px; }
+  .brief .bhex { display: flex; align-items: baseline; gap: 10px; }
+  .brief .bhex .g { font-size: 44px; line-height: 1; }
+  .brief .bhex .n { font-family: var(--kai); font-weight: 700; font-size: 28px; letter-spacing: .1em; }
+  .brief .bhex .t { font-size: 12px; color: var(--ink3); letter-spacing: .1em; }
+  .brief .bhexes .arrow { color: var(--jade); font-size: 22px; }
+  .brief .kicker { font-size: 13px; letter-spacing: .4em; color: var(--cinnabar); }
+  .brief .gold { font-family: var(--kai); font-weight: 700; line-height: 1.3; margin: 8px 0 18px; letter-spacing: .04em; }
+  .brief .bcard { margin-bottom: 18px; }
+  .brief .btitle { font-size: 13px; letter-spacing: .4em; color: var(--cinnabar); margin-bottom: 6px; display: flex; align-items: baseline; gap: 12px; }
+  .brief .btitle .route { letter-spacing: .05em; color: var(--ink3); font-size: 12px; }
+  .brief .btitle.sm { color: var(--ink3); letter-spacing: .3em; }
+  .brief .headline { font-family: var(--serif); font-size: 18px; line-height: 1.9; color: var(--ink2); }
+  .brief .ctl { font-size: 16px; line-height: 1.8; color: var(--ink2); }
+  .brief .fang { background: var(--card); border-left: 5px solid var(--cinnabar); padding: 16px 20px; }
+  .brief .fangtext { font-family: var(--serif); font-size: 20px; line-height: 1.9; }
+  .brief .bothers .part { margin: 8px 0 0; font-size: 14px; line-height: 1.8; color: var(--ink2); }
+  .brief .bothers .role { margin-right: 8px; }
+  .brief .answer { margin: 0 0 20px; padding: 14px 18px; border: 2px solid var(--ink); background: #fffdf7; }
+  .brief .answer .atext { font-family: var(--serif); font-size: 21px; line-height: 1.8; font-weight: 600; }
+  .brief .why { margin: 0 0 18px; }
+  .brief .why .wrow { display: grid; grid-template-columns: 64px 1fr; gap: 10px; font-size: 15px; line-height: 1.8; color: var(--ink2); padding: 4px 0; border-top: 1px dashed var(--line); }
+  .brief .why .wk { color: var(--jade); font-size: 13px; letter-spacing: .1em; padding-top: 2px; }
+  .brief .imgtab { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 15px; }
+  .brief .imgtab th { text-align: left; font-weight: 400; font-size: 12px; color: var(--ink3); letter-spacing: .2em; padding: 4px 8px; border-bottom: 1px solid var(--ink3); }
+  .brief .imgtab td { padding: 6px 8px; border-bottom: 1px solid var(--line); line-height: 1.6; vertical-align: top; }
+  .brief .imgtab td:first-child { font-family: var(--kai); font-weight: 700; white-space: nowrap; width: 1%; }
+  .master { position: relative; margin: 0; }
+  .master img { display: block; width: 100%; aspect-ratio: 416 / 900; object-fit: cover; object-position: top; border-radius: 2px; box-shadow: 0 6px 18px rgba(60,40,10,.22); }
+  .master .mbub { position: absolute; left: -30px; right: 8px; top: 58%; background: #fffdf7; border: 1px solid var(--ink); border-radius: 14px;
+    padding: 9px 13px; font-family: var(--serif); font-size: 14px; line-height: 1.7; box-shadow: 0 3px 10px rgba(0,0,0,.14); }
+  .master .mcap { font-size: 11px; color: var(--ink3); margin-top: 6px; }
+  #hexMore > summary { margin: 14px 0 12px; }
+
+  /* ---- 階段一：問事（標題、立方體、問句由上往下置中） ---- */
+  body.ask { grid-template-columns: 1fr; grid-template-rows: auto minmax(200px, 1fr) auto; grid-template-areas: "mast" "stage" "aside"; }
+  body.ask #mast { display: block; }
+  body.ask aside { justify-self: center; width: min(620px, calc(100% - 32px)); border: 0; background: none; padding: 6px 0 18px; overflow: visible; }
+  body.ask .stage-label, body.ask .brand, body.ask #lines, body.ask #reset, body.ask #castInfo, body.ask footer .long { display: none; }
+  body.ask .chips#cats { justify-content: center; }
+  body.ask .modes { justify-content: center; }
+  body.ask .hint, body.ask .how { text-align: center; }
+  body.ask footer { margin-top: 12px; padding-top: 8px; text-align: center; }
+  body:not(.ask) .how { display: none; }
+  /* ---- 階段二：起卦中與選處境（左立方體、右說明） ---- */
+  body.cast #cats, body.cast #modes, body.cast #hint { display: none; }
+  body.cast #q { margin-bottom: 18px; }
+  /* ---- 階段三：解卦完成（左欄卦名＋立方體＋說明，右邊解卦） ---- */
+  #focusHead, #cubeNote { display: none; }
+  body.focus { grid-template-columns: 360px 1fr; }
+  body.focus #stage { display: flex; flex-direction: column; padding: 34px 26px 26px 34px; border-right: 1px solid var(--line); }
+  body.focus #cubeBox { flex: 1; min-height: 160px; height: auto; }
+  body.focus #focusHead, body.focus #cubeNote { display: block; }
+  body.focus .stage-label, body.focus .brand { display: none; }
+  body.focus aside { padding: 34px 44px 48px; border-left: 0; background: none; }
+  body.focus aside > * { max-width: 980px; }
+  body.focus #cats, body.focus #q, body.focus #modes, body.focus #hint, body.focus .row, body.focus .lines, body.focus #castInfo { display: none; }
+  body.focus .brief .bhexes { display: none; }
+  body.focus .ai { border: 0; background: none; padding: 0; }
+  .fhead .hn { display: flex; align-items: flex-end; gap: 14px; }
+  .fhead .g { font-size: 64px; line-height: .9; }
+  .fhead .n { font-family: var(--kai); font-weight: 700; font-size: 60px; line-height: 1; }
+  .fhead .seal2 { width: 40px; height: 40px; background: var(--cinnabar); color: #fff4e6; font-family: var(--kai); font-size: 14px; line-height: 16px;
+    padding: 4px; text-align: center; transform: rotate(3deg); margin-bottom: 8px; }
+  .fhead .route { font-family: var(--serif); font-size: 15px; color: var(--ink2); margin: 10px 0 0; line-height: 1.7; }
+  .fhead .route b { color: var(--jade); font-weight: 600; }
+  .cubenote { font-size: 13px; line-height: 1.8; color: var(--ink2); border-left: 3px solid var(--jade); padding-left: 10px; }
+  .cubenote b { color: var(--cinnabar); font-weight: 600; } .cubenote i { font-style: normal; color: var(--jade); font-weight: 600; }
+
+  @media (max-width: 860px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 44vh 1fr; grid-template-areas: "stage" "aside"; }
+    body.ask { height: auto; min-height: 100vh; overflow: auto; grid-template-rows: auto 34vh auto; }
+    body.focus { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100vh; overflow: auto; }
+    body.focus #stage { height: auto; padding: 18px 16px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+    body.focus #cubeBox { height: 26vh; flex: none; }
+    body.focus aside { padding: 18px 16px 40px; overflow: visible; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    .stage-label .big { font-size: 30px; }
+    .brief { grid-template-columns: 1fr; }
+    .master { display: none; }
+    .fhead .g { font-size: 44px; } .fhead .n { font-size: 40px; }
+  }
+</style>
+</head>
+<body class="ask">
+<header id="mast">
+  <div class="tagline">易經 × 二進位 × 六維立方體</div>
+  <h1>六爻立方<span class="seal">卦<br>象</span></h1>
+  <div class="sub">六十四卦，是一個六維立方體的六十四個角。你的問題會落在其中一個。</div>
+</header>
+<div id="stage">
+  <div class="fhead" id="focusHead"></div>
+  <div id="cubeBox"><canvas id="gl" aria-hidden="true"></canvas><canvas id="cv"></canvas></div>
+  <div class="cubenote" id="cubeNote"></div>
+  <div class="stage-label"><div class="big" id="stageBig">太極</div><div class="small" id="stageSmall">尚未起卦・拖曳可旋轉</div></div>
+  <div class="brand">易經 × 二進位 × 六維立方體</div>
+  <div id="tip"></div>
+  <div class="toss" id="toss">
+    <canvas id="coinCanvas" aria-hidden="true"></canvas>
+    <div class="coins3" id="coins3"></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+</div>
+<aside>
+  <div class="castinfo" id="castInfo"></div>
+  <div class="chips" id="cats"></div>
+  <input type="text" id="q" placeholder="想問的事，用一句話寫下來" maxlength="60">
+  <div class="crisis" id="crisisNow" role="status" aria-live="polite" hidden style="margin:10px 0 0">你不是一個人。現在就可以撥 <b>1925</b> 安心專線（24 小時，免付費），也可以撥 1995 生命線、1980 張老師。</div>
+  <div class="modes" id="modes">
+    <button data-mode="coin" class="on">擲銅錢</button>
+    <button data-mode="meihua">梅花字數起卦</button>
+  </div>
+  <div class="hint" id="hint"></div>
+  <div class="row">
+    <button class="primary" id="cast">擲錢・第 1 爻</button>
+    <button id="auto">一次擲完</button>
+    <button id="reset">重來</button>
+  </div>
+  <div class="how" id="howCube"></div>
+  <div class="lines" id="lines"></div>
+  <div class="result" id="result"></div>
+  <footer>
+    <span class="long">經文：《周易》卦辭、爻辭；彖傳、象傳（維基文庫，公共領域）。<br>
+    讀法：朱熹《易學啟蒙》變占法。<br>
+    <span id="howRead">解讀：這台電腦上的 AI 先讀你的處境，再從內容庫挑出對應的句子；吉凶只來自原文與內容庫，AI 不另外加。</span><br></span>
+    <span id="privacyLine">問事只交給這台電腦上的 AI 程式，不會傳到網路上，也不會存檔。</span><span id="fp"></span><br>
+    <a href="#" id="reconsent" style="color:var(--faint)">重看使用說明</a>
+  </footer>
+</aside>
+<div class="modal" id="consent" role="dialog" aria-modal="true" aria-labelledby="consentTitle">
+  <div class="sheet">
+    <h2 id="consentTitle"></h2>
+    <div class="ver" id="consentVer"></div>
+    <div id="consentItems"></div>
+    <div class="foot" id="consentFoot"></div>
+    <button class="primary" id="consentOk" disabled>我已了解，開始</button>
+  </div>
+</div>
+
+<script>window.YI_STATIC = true;</script>
+<script src="data.js"></script>
+<script src="yi.js"></script>
+<script src="local.js"></script>
+<script>
+"use strict";
+const D = window.ZHOUYI, H = {};
+D.hexagrams.forEach((h) => (H[Yi.toIndex(h.bits)] = h));
+const TRI = {};
+Object.entries(D.trigrams).forEach(([n, t]) => (TRI[Yi.toIndex(t.bits)] = { name: n, ...t }));
+const SYM4 = { 3: "太陽", 1: "少陰", 2: "少陽", 0: "太陰" };
+const STAGES = [
+  ["太極", "尚未起卦・拖曳可旋轉"], ["兩儀", "第一爻・2 個點"], ["四象", "第二爻・4 個點"], ["八卦", "第三爻・8 個點，下卦已定"],
+  ["十六", "第四爻・16 個點"], ["三十二", "第五爻・32 個點"], ["六十四卦", "第六爻・64 個點、192 條邊"],
+];
+const LINE_LABELS = ["初", "二", "三", "四", "五", "上"];
+const glyph = (h) => String.fromCodePoint(0x4dc0 + h.number - 1);
+const fullName = (h) => h.lower === h.upper ? `${h.upper}為${D.trigrams[h.upper].image}`
+  : `${D.trigrams[h.upper].image}${D.trigrams[h.lower].image}${h.name}`;
+const rand = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+const KAI = getComputedStyle(document.documentElement).getPropertyValue("--kai").trim();
+
+// ---------- 狀態 ----------
+let lines = [];             // 已擲出的爻
+let dim = 0;                // 畫面上的維度（動畫中為小數）
+let busy = false;
+let walkPath = null, walkT = 0;   // 走向之卦
+let rel = null;             // 錯／綜／互 高亮
+let yaw = 0.6, pitch = -0.35, dragging = null, idleSpin = true;
+const FP_KEY = "yi-cube-footprints";
+// 瀏覽器儲存：無痕模式或封鎖網站資料時會丟例外，一律包起來；存不進去就只在這次開啟期間有效
+const memStore = {};
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); return v === null ? (memStore[k] ?? null) : v; } catch { return memStore[k] ?? null; } },
+  set(k, v) { memStore[k] = v; try { localStorage.setItem(k, v); } catch { /* 只留在記憶體 */ } },
+  json(k, fallback) { try { return JSON.parse(this.get(k)) ?? fallback; } catch { return fallback; } },
+};
+const footprints = store.json(FP_KEY, {});
+
+// ---------- 畫布 ----------
+const cv = $("cv"), ctx = cv.getContext("2d");
+let W = 0, Hh = 0, DPR = 1;
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  W = r.width; Hh = r.height;
+  cv.width = W * DPR; cv.height = Hh * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (C3) C3.resize(W, Hh, DPR);
+}
+window.addEventListener("resize", resize);
+
+function project(p) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  let x = p[0] * cy + p[2] * sy, z = -p[0] * sy + p[2] * cy, y = p[1];
+  const y2 = y * cp - z * sp; z = y * sp + z * cp;
+  const extent = 0.35 + 0.25 * Math.min(dim, 6);
+  const s = Math.min(W, Hh) * 0.36 / extent;
+  const persp = 3.2 / (3.2 + z);
+  return { x: W / 2 + x * s * persp, y: Hh / 2 - y2 * s * persp, z, k: persp };
+}
+
+const prefixIndex = () => Yi.toIndex(lines.map((l) => (l.yang ? 1 : 0)));
+
+function vertexLabel(v, d) {
+  if (d === 1) return v ? "陽" : "陰";
+  if (d === 2) return SYM4[v];
+  if (d === 3) return `${TRI[v].name}・${TRI[v].image}`;
+  return null;
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, Hh);
+  const full = Math.ceil(dim - 1e-6), frac = dim - Math.floor(dim);
+  const count = 1 << full;
+  const here = prefixIndex();
+  const zhi = walkPath && walkT >= 1 ? walkPath[walkPath.length - 1] : -1;
+  let P = [];
+  if (C3) P = draw3D(full, frac, count, here, zhi);
+  else {   // 沒有 WebGL：2D 畫法
+  for (let v = 0; v < count; v++) P[v] = project(Yi.position(v, dim));
+
+  // 邊
+  for (let v = 0; v < count; v++) for (let i = 0; i < full; i++) {
+    if (v & (1 << i)) continue;
+    const a = P[v], b = P[v | (1 << i)];
+    const growing = i === full - 1 && frac > 0;
+    const depth = (a.k + b.k) / 2;
+    ctx.strokeStyle = `rgba(29,26,22,${(growing ? 0.5 : 0.22) * depth})`;
+    ctx.lineWidth = growing ? 1.4 : 1;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+
+  // 起卦足跡：每一爻走過的邊
+  if (lines.length) {
+    ctx.strokeStyle = full === 6 ? "rgba(184,50,42,.35)" : "rgba(184,50,42,.9)"; ctx.lineWidth = full === 6 ? 1.6 : 2.4;
+    ctx.beginPath();
+    let idx = 0; let p = P[0]; ctx.moveTo(p.x, p.y);
+    lines.forEach((l, i) => { if (l.yang && i < full) { idx |= 1 << i; p = P[idx]; ctx.lineTo(p.x, p.y); } });
+    ctx.stroke();
+  }
+
+  // 走向之卦
+  if (walkPath && walkPath.length > 1 && full === 6) {   // 立方體長滿 64 點後才畫走向之卦
+    const seg = walkPath.length - 1, t = Math.min(walkT, 1) * seg;
+    ctx.strokeStyle = "rgba(63,127,107,.95)"; ctx.lineWidth = 3.4;
+    ctx.beginPath(); ctx.moveTo(P[walkPath[0]].x, P[walkPath[0]].y);
+    for (let s = 0; s < seg; s++) {
+      const a = P[walkPath[s]], b = P[walkPath[s + 1]];
+      const u = Math.max(0, Math.min(1, t - s));
+      if (u <= 0) break;
+      ctx.lineTo(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u);
+    }
+    ctx.stroke();
+  }
+
+  // 點（由遠到近）
+  const order = [...Array(count).keys()].sort((a, b) => P[b].z - P[a].z);
+  for (const v of order) {
+    const p = P[v];
+    let r = 2.4 * p.k, col = `rgba(29,26,22,${0.75 * p.k})`;
+    if (full === 6 && footprints[v]) { ctx.strokeStyle = "rgba(168,120,42,.55)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 6 + Math.min(footprints[v], 5), 0, 7); ctx.stroke(); }
+    if (rel && rel.index === v) { r = 7; col = "#a8782a"; }
+    if (v === zhi) { r = 8; col = "#3f7f6b"; }
+    if (lines.length && v === here) { r = 9; col = "#b8322a";
+      ctx.strokeStyle = "rgba(184,50,42,.35)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 7); ctx.fill();
+  }
+  }
+
+  // 標籤
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  if (frac === 0 && full >= 1 && full <= 3) {
+    ctx.font = `bold 15px ${KAI}`;
+    for (let v = 0; v < count; v++) {
+      ctx.fillStyle = lines.length && v === (here & (count - 1)) && lines.length === full ? "#b8322a" : "rgba(29,26,22,.8)";
+      ctx.fillText(vertexLabel(v, full), P[v].x, P[v].y + 10);
+    }
+  }
+  if (full === 6 && frac === 0) {
+    ctx.font = `bold 16px ${KAI}`;
+    const tags = [];
+    if (lines.length === 6) tags.push([here, "本卦", "#b8322a"]);
+    if (zhi >= 0 && zhi !== here) tags.push([zhi, "之卦", "#3f7f6b"]);
+    if (rel) tags.push([rel.index, rel.tag, "#a8782a"]);
+    for (const [v, t, c] of tags) {
+      ctx.fillStyle = c;
+      ctx.fillText(`${t}・${H[v].name}`, P[v].x, P[v].y + 12);
+    }
+  }
+  draw.P = P; draw.count = count;
+}
+
+// three.js 版（web/cube3d.js）：位置一樣用 Yi.position，3D 只負責畫；回傳每點在畫面上的位置，給上面的字與滑鼠提示用
+let C3 = null, coins3D = null;
+function init3D() {
+  if (C3 || !window.Cube3D) return;
+  try { C3 = new Cube3D.Cube($("gl")); } catch (e) { C3 = null; return; }   // 沒有 WebGL：留在 2D
+  try { coins3D = new Cube3D.Coins($("coinCanvas")); } catch (e) { coins3D = null; }
+  document.body.classList.add("gl");
+  resize();
+}
+window.addEventListener("cube3d-ready", init3D);
+function draw3D(full, frac, count, here, zhi) {
+  const pos = [], kind = [], size = [], mine = here & (count - 1);
+  for (let v = 0; v < count; v++) {
+    pos.push(Yi.position(v, dim));
+    let k = "ink", s = 1;
+    if (rel && rel.index === v) { k = "gold"; s = 2.6; }
+    if (v === zhi) { k = "jade"; s = 3; }
+    if (lines.length && v === mine) { k = "red"; s = 3.4; }
+    kind.push(k); size.push(s);
+  }
+  const edges = [];
+  for (let v = 0; v < count; v++) for (let i = 0; i < full; i++) if (!(v & (1 << i))) edges.push([v, v | (1 << i), i === full - 1 && frac > 0]);
+  const trail = [0]; let idx = 0;
+  lines.forEach((l, i) => { if (l.yang && i < full) { idx |= 1 << i; trail.push(idx); } });
+  const b = document.body.classList;
+  return C3.frame({ count, pos, kind, size, edges, trail: lines.length ? trail : [], trailFaint: full === 6,
+    walk: walkPath && walkPath.length > 1 && full === 6 ? { path: walkPath, t: walkT } : null,
+    yaw, pitch, focus: lines.length && !b.contains("ask") ? mine : -1,
+    extent: 0.35 + 0.25 * Math.min(dim, 6), zoom: b.contains("focus") ? 0.8 : 1,
+    footprints: full === 6 && frac === 0 ? Object.keys(footprints).map(Number) : [], here: lines.length ? mine : -1 });
+}
+
+// ---------- 動畫 ----------
+let target = 0, last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (dim < target) dim = Math.min(target, dim + dt * (document.body.classList.contains("ask") ? 2 : 0.9));   // 問事畫面的展示長快一點
+  const vw = voiceWalkT();
+  if (vw !== null && dim >= 6) {            // 語音播放中：路徑由語音進度決定（§3：語音和立方體路徑同步）
+    const was = walkT;
+    walkT = vw;
+    logVoiceWalk();
+    if (walkT >= 1 && was < 1) renderResult();
+  } else if (walkPath && walkT < 1 && dim >= 6) {
+    walkT = Math.min(1, walkT + dt * 0.55 / Math.max(1, walkPath.length - 1));
+    if (walkT >= 1) renderResult();
+  }
+  if (idleSpin && !dragging) yaw += dt * 0.12;
+  draw();
+  requestAnimationFrame(tick);
+}
+
+// ---------- 旋轉與提示 ----------
+cv.addEventListener("pointerdown", (e) => { dragging = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointerup", () => (dragging = null));
+cv.addEventListener("pointermove", (e) => {
+  if (dragging) {
+    yaw += (e.clientX - dragging.x) * 0.008;
+    pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - dragging.y) * 0.008));
+    dragging = { x: e.clientX, y: e.clientY };
+    $("tip").style.display = "none"; return;
+  }
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = -1, bd = 14;
+  (draw.P || []).forEach((p, v) => { const d = Math.hypot(p.x - mx, p.y - my); if (d < bd) { bd = d; best = v; } });
+  const tip = $("tip");
+  if (best >= 0 && Math.ceil(dim) === 6 && dim === 6) {
+    const h = H[best];
+    tip.textContent = `${glyph(h)}  第 ${h.number} 卦・${fullName(h)}${footprints[best] ? `・你來過 ${footprints[best]} 次` : ""}`;
+    tip.style.display = "block"; tip.style.left = mx + 14 + "px"; tip.style.top = my + 10 + "px";
+  } else if (best >= 0 && Math.ceil(dim) >= 1 && Math.ceil(dim) <= 3 && dim % 1 === 0) {
+    tip.textContent = vertexLabel(best, Math.ceil(dim)); tip.style.display = "block";
+    tip.style.left = mx + 14 + "px"; tip.style.top = my + 10 + "px";
+  } else tip.style.display = "none";
+});
+cv.addEventListener("mouseleave", () => ($("tip").style.display = "none"));
+
+// ---------- 起卦 ----------
+function renderLines() {
+  const box = $("lines"); box.innerHTML = "";
+  for (let i = 0; i < 6; i++) {
+    const l = lines[i], row = document.createElement("div");
+    row.className = "lrow" + (l ? (l.moving ? " moving" : "") : " empty");
+    const g = l ? (l.yang ? '<i style="left:0;right:0"></i>' : '<i style="left:0;width:44%"></i><i style="right:0;width:44%"></i>')
+      : '<i style="left:0;right:0;opacity:.3"></i>';
+    const coins = l ? (l.coins ? l.coins.map((c) => Yi.COIN_FACE[c]).join(" ") : "梅花") : "";
+    const nm = l ? Yi.LINE_NAME[l.value] + (l.moving ? (l.yang ? " ○" : " ×") : "") : "";
+    row.innerHTML = `<span>${LINE_LABELS[i]}爻</span><span class="coins">${coins}</span><span class="glyph">${g}</span><span class="lname">${nm}</span>`;
+    box.appendChild(row);
+  }
+  const n = lines.length, started = n > 0;
+  const meihua = mode === "meihua";
+  $("cast").textContent = n >= 6 ? "已成卦" : meihua ? "依問事字數起卦" : `擲銅錢・第 ${n + 1} 爻`;
+  $("cast").disabled = busy || n >= 6;
+  $("auto").style.display = meihua ? "none" : "";
+  $("auto").disabled = busy || n >= 6;
+  $("modes").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.mode === mode); b.disabled = started; });
+  $("cats").querySelectorAll("button").forEach((b) => (b.disabled = started));
+  $("q").disabled = started;
+  const st = STAGES[n];
+  $("stageBig").textContent = st[0]; $("stageSmall").textContent = st[1];
+  $("howCube").textContent = meihua
+    ? "用問句的字數算出上、下兩個經卦和一條動爻；一樣是六條爻，等於在立方體裡選六次方向。"
+    : "擲六次銅錢，每一次決定一條爻是陰是陽，也就是在立方體裡選一個方向。";
+  renderCastInfo();
+  setPhase();
+  renderHint();
+}
+// 起卦中的白話說明（2026-11-29 Lee：「立方體路徑沒說明的情況下也沒人懂在做甚麼」）
+// 立方體的長法：擲到第 k 爻時，畫面上是 k 維立方體、2 的 k 次方個點；紅點是目前這幾爻定出來的位置
+function renderCastInfo() {
+  const n = lines.length, box = $("castInfo");
+  if (!n) { box.innerHTML = ""; return; }
+  const l = lines[n - 1], yy = l.yang ? "陽" : "陰";
+  const faces = l.coins ? l.coins.map((c) => Yi.COIN_FACE[c]).join(" ") + "　" : "依字數　";
+  const big = `${faces}<span class="${l.moving ? "mv" : ""}">${Yi.LINE_NAME[l.value]}${l.moving ? "・動" : ""}</span>`;
+  const grow = n === 1 ? "立方體從一個點長出第一條邊（兩個點：陰、陽）"
+    : `立方體多長出一個方向，點從 ${1 << (n - 1)} 個變成 ${1 << n} 個`;
+  const mv = l.moving ? "這一爻是動爻：起完卦後，會從這個方向變過去。" : "";
+  let count;
+  if (n < 6) {
+    const seq = [64]; for (let k = 1; k <= n; k++) seq.push(64 >> k);
+    count = `還有 ${6 - n} 爻沒擲：你的答案還在<b>${64 >> n}</b>個卦之中 <span class="seq">（${seq.join(" → ")}）</span>`;
+  } else {
+    const h = H[prefixIndex()], m = lines.filter((x) => x.moving).length;
+    count = `六爻都定了：你落在第 ${h.number} 卦<b>${esc(h.name)}</b>。${m ? `有 ${m} 條動爻，接著會沿${"一兩三四五六"[m - 1]}條邊走到之卦（綠線）。` : "這次沒有動爻，只讀本卦。"}`;
+  }
+  box.innerHTML = `<div class="step">${LINE_LABELS[n - 1]}爻・第 ${n}／6 ${l.coins ? "擲" : "爻"}</div>
+    <div class="big" id="castBig">${big}</div>
+    <div class="explain" id="castExplain">這一${l.coins ? "擲" : "爻"}是<em>${yy}</em>：${grow}，紅點往「${yy}」那一邊走一步。${mv}</div>
+    <div class="count" id="castCount">${count}</div>`;
+}
+// 版面三階段：ask＝問事（標題、立方體、問句由上往下）、cast＝起卦中與選處境、focus＝解卦完成
+function setPhase() {
+  const focus = document.body.classList.contains("focus");
+  const ask = !focus && !busy && lines.length === 0;
+  const was = document.body.className;
+  document.body.classList.toggle("ask", ask);
+  document.body.classList.toggle("cast", !ask && !focus);
+  // 問事畫面展示完整的 64 卦立方體；一開始擲就縮回太極（一個點），再隨每一爻長出一維
+  if (ask) target = 6;
+  if (!ask && was.includes("ask") && !focus) { dim = Math.min(dim, lines.length); target = lines.length; }
+  if (document.body.className !== was) requestAnimationFrame(resize);   // 版面一換，畫布要重算大小
+}
+
+// ---------- 第一次使用說明（正本：docs/consent/v2.md；舊版 v1.md 保留） ----------
+// 免費版（網址加 ?static，或部署時設 window.YI_STATIC）：不連伺服器，判斷與組解讀都在瀏覽器裡（web/local.js），沒有語音
+const STATIC = !!window.YI_STATIC || new URLSearchParams(location.search).has("static");
+const CONSENT = {
+  version: "v2",
+  title: "開始之前，請確認以下四點",
+  items: [
+    ["scope", "卦象解讀依據《周易》原文、古代注解、梅花易數與整理過的現代觀點，再由 AI 對應到你問的事；屬於文化與娛樂參考，不是對未來的保證。"],
+    ["professional", "涉及健康、投資、法律或人身安全的事，解讀不能取代醫師、理財或法律專業人員的意見。"],
+    ["voice", "解讀語音由 AI 以授權的聲音合成，不是真人即時錄音。"],
+    ["privacy", "在這個試用版本中，你寫下的問事會交給這台電腦上的 AI 程式判讀處境，不會傳到網路上，也不會存檔。"],
+  ],
+  foot: "如果你正處在情緒低落或想傷害自己的狀態，請撥 1925 安心專線（24 小時）。",
+};
+// 免費網頁版的說明（正本：docs/consent/w1.md）：沒有 AI、沒有語音，問事只在瀏覽器裡
+const CONSENT_FREE = {
+  version: "w1",
+  title: "開始之前，請確認以下三點",
+  items: [
+    ["scope", "卦象解讀依據《周易》原文、古代注解、梅花易數與整理過的現代觀點，再依你問的事挑出對應的內容；屬於文化與娛樂參考，不是對未來的保證。"],
+    ["professional", "涉及健康、投資、法律或人身安全的事，解讀不能取代醫師、理財或法律專業人員的意見。"],
+    ["privacy", "你寫下的問事只在你自己的瀏覽器裡處理，不會傳到網路上，也不會存檔。"],
+  ],
+  foot: "如果你正處在情緒低落或想傷害自己的狀態，請撥 1925 安心專線（24 小時）。",
+};
+if (STATIC) {
+  Object.assign(CONSENT, CONSENT_FREE);
+  $("howRead").textContent = "解讀：依你問句裡的字判斷處境（免費版不用 AI），再從內容庫挑出對應的句子；吉凶只來自原文與內容庫。";
+  $("privacyLine").textContent = "問事只在你自己的瀏覽器裡處理，不會傳到網路上，也不會存檔。";
+}
+function consentValid() {
+  const c = store.json("yi-consent", null);
+  const need = CONSENT.items.map(([id]) => id);
+  return !!c && c.version === CONSENT.version && Array.isArray(c.items)
+    && need.every((id) => c.items.includes(id)) && typeof c.agreedAt === "string" && !isNaN(Date.parse(c.agreedAt));
+}
+// 說明開著時，背景完全不能操作（滑鼠、鍵盤、螢幕閱讀器都進不去）
+function lockBackground(on) {
+  ["stage"].map($).concat([document.querySelector("aside")]).forEach((el) => { el.inert = on; el.setAttribute("aria-hidden", on ? "true" : "false"); });
+}
+function openConsent() {
+  $("consentTitle").textContent = CONSENT.title;
+  $("consentVer").textContent = `使用說明 ${CONSENT.version}`;
+  $("consentFoot").textContent = CONSENT.foot;
+  const box = $("consentItems"); box.innerHTML = "";
+  CONSENT.items.forEach(([id, text]) => {
+    const lab = document.createElement("label");
+    lab.innerHTML = `<input type="checkbox" data-id="${id}"><span></span>`;
+    lab.querySelector("span").textContent = text;
+    box.appendChild(lab);
+  });
+  const boxes = [...box.querySelectorAll("input")];
+  const sync = () => ($("consentOk").disabled = !boxes.every((b) => b.checked));
+  boxes.forEach((b) => (b.onchange = sync)); sync();
+  $("consent").classList.add("show");
+  lockBackground(true);
+  boxes[0].focus();
+}
+$("consentOk").onclick = () => {
+  const checked = [...$("consentItems").querySelectorAll("input:checked")].map((b) => b.dataset.id);
+  if (checked.length !== CONSENT.items.length) return;
+  const rec = { version: CONSENT.version, items: checked, agreedAt: new Date().toISOString() };
+  store.set("yi-consent", JSON.stringify(rec));
+  const log = store.json("yi-consent-log", []); log.push(rec);
+  store.set("yi-consent-log", JSON.stringify(log));
+  $("consent").classList.remove("show");
+  lockBackground(false);
+};
+$("reconsent").onclick = (e) => { e.preventDefault(); openConsent(); };
+
+// ---------- 問事 ----------
+const CATS = ["感情", "工作", "財運", "學業", "人際", "其他"];
+let category = null, mode = "coin";
+CATS.forEach((c) => {
+  const b = document.createElement("button"); b.textContent = c;
+  b.onclick = () => { category = c; $("cats").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); renderHint(); };
+  $("cats").appendChild(b);
+});
+$("modes").querySelectorAll("button").forEach((b) => (b.onclick = () => { mode = b.dataset.mode; renderLines(); }));
+$("q").addEventListener("input", () => {
+  $("crisisNow").hidden = !Yi.isCrisis($("q").value);   // 問事一寫到輕生字詞就立刻顯示專線，不等起卦
+  if (!warmed && $("q").value.trim()) { warmed = true; api("/api/warm", {}, AI_WAIT_MS); }   // 先在背景載入 AI 模型，不等回應
+  renderHint();
+});
+let meihuaPlan = null;
+function renderHint() {
+  const q = $("q").value.trim();
+  let msg = "";
+  if (!category) msg = "先選一個類別。";
+  else if (!q) msg = "再用一句話寫下想問的事。";
+  else if (mode === "meihua") {
+    const m = Yi.meihuaByChars(q);
+    msg = m ? `共 ${m.chars} 字：前 ${m.upperN} 字取上卦（${TRI[Yi.toIndex(m.lines.slice(3).map((l) => +l.yang))].name}），後 ${m.lowerN} 字取下卦（${TRI[Yi.toIndex(m.lines.slice(0, 3).map((l) => +l.yang))].name}），第 ${m.movingLine + 1} 爻動。`
+      : "梅花字數起卦至少要兩個字。";
+  } else msg = "準備好就擲銅錢，一次一爻，由下往上。";
+  if (lines.length) msg = "";
+  $("hint").textContent = msg;
+}
+const askReady = () => !!category && $("q").value.trim().length > 0 && (mode !== "meihua" || !!Yi.meihuaByChars($("q").value.trim()));
+
+// ---------- 擲銅錢動畫 ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FAST = new URLSearchParams(location.search).has("fast");   // 瀏覽器實測腳本用：縮短動畫時間
+function coinEl() {
+  const el = document.createElement("div"); el.className = "coin";
+  el.innerHTML = `<div class="face zi"><span class="t">六</span><span class="b">爻</span><span class="r">通</span><span class="l">寶</span></div><div class="face bei"></div>`;
+  return el;
+}
+async function tossAnimation(line) {
+  const box = $("coins3"); box.innerHTML = ""; $("verdict").innerHTML = "";
+  const els = line.coins.map(() => coinEl()); els.forEach((e) => box.appendChild(e));
+  $("toss").classList.add("show");
+  const dur = FAST ? 60 : 900;
+  if (coins3D) {   // 3D：三枚銅錢真的拋起來翻轉落地；畫面外另留三個文字給螢幕閱讀器
+    $("toss").classList.add("three");
+    els.forEach((e, i) => { e.dataset.face = Yi.COIN_FACE[line.coins[i]]; e.setAttribute("aria-label", e.dataset.face); });
+    const r = $("coinCanvas").getBoundingClientRect();
+    coins3D.size(r.width, r.height, window.devicePixelRatio || 1);
+    await coins3D.toss(line.coins, FAST ? 60 : 1300);
+    await sleep(FAST ? 40 : 200);
+  } else {
+  els.forEach((e, i) => {
+    const turns = 4 + i;                                    // 每枚轉的圈數不同，比較自然
+    const end = line.coins[i] === 3 ? 180 : 0;              // 背面朝上＝翻到 180 度
+    e.classList.add("spin");
+    e.animate([{ transform: "rotateY(0deg) rotateX(35deg)" }, { transform: `rotateY(${turns * 360 + end}deg) rotateX(0deg)` }],
+      { duration: dur + i * (FAST ? 10 : 120), easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" });
+    e.dataset.face = Yi.COIN_FACE[line.coins[i]];
+  });
+  await sleep(dur + (FAST ? 40 : 400));
+  }
+  const faces = line.coins.map((c) => Yi.COIN_FACE[c]).join(" ");
+  const nm = Yi.LINE_NAME[line.value];
+  $("verdict").innerHTML = `${faces}　→　<span class="${line.moving ? "mv" : ""}">${nm}${line.moving ? "（動）" : ""}</span>`;
+  await sleep(FAST ? 30 : 900);
+  $("toss").classList.remove("show");
+}
+
+async function castOne() {
+  if (lines.length >= 6 || busy) return;
+  if (!consentValid()) { openConsent(); return; }
+  if (!askReady()) { renderHint(); $("hint").classList.add("warn"); return; }
+  if (lines.length === 0) startState();   // 第一爻一擲下去，問事就鎖定了，這時開始讀處境
+  busy = true; renderLines();
+  if (mode === "meihua") {
+    meihuaPlan = Yi.meihuaByChars($("q").value.trim());
+    for (const l of meihuaPlan.lines) {
+      lines.push(l); target = lines.length; renderLines();
+      await sleep(FAST ? 20 : 1150);
+    }
+  } else {
+    const line = Yi.castLine(rand);
+    await tossAnimation(line);
+    lines.push(line); target = lines.length;
+  }
+  busy = false; renderLines();
+  if (lines.length === 6) finish();
+}
+
+function finish() {
+  const ben = prefixIndex();
+  footprints[ben] = (footprints[ben] || 0) + 1;
+  store.set(FP_KEY, JSON.stringify(footprints));
+  walkPath = Yi.walk(lines); walkT = walkPath.length > 1 ? 0 : 1;
+  renderResult();
+  showFp();
+  readySoon();
+}
+// 語音第一句最多等 4 秒，等不到就先解卦（語音之後再接上）
+function readySoon() { Promise.race([prepareVoice(), sleep(FAST ? 300 : 4000)]).then(autoRead); }
+
+$("cast").onclick = () => { castOne(); };
+$("auto").onclick = async () => {
+  if (!askReady()) { renderHint(); return; }
+  while (lines.length < 6) {
+    await castOne();
+    await sleep(FAST ? 10 : 500);
+  }
+};
+$("reset").onclick = () => {
+  if (busy) return;
+  lines = []; dim = 0; target = 0; walkPath = null; walkT = 0; rel = null; meihuaPlan = null;
+  ai = null; aiToken++;   // 還沒回來的 AI 回應一律作廢
+  stopVoice();
+  setFocus(false);
+  $("result").style.display = "none"; renderLines(); renderFocusHead();
+};
+// 重點模式：解卦完成後，立方體縮成左側窄欄、起卦區收起，把版面讓給解卦與解方
+function setFocus(on) {
+  if (document.body.classList.contains("focus") === on) return;
+  document.body.classList.toggle("focus", on);
+  const more = $("hexMore");
+  if (more) more.open = !on;
+  setPhase();
+  if (on) document.querySelector("aside").scrollTop = 0;
+  requestAnimationFrame(resize);   // 立方體區塊變小，畫布要重算大小
+}
+// 解卦完成後的左欄：卦名、這次怎麼變、立方體上紅點與綠線的白話說明
+function renderFocusHead() {
+  if (lines.length < 6) { $("focusHead").innerHTML = ""; $("cubeNote").innerHTML = ""; return; }
+  const ben = H[prefixIndex()], zhi = H[Yi.toIndex(Yi.changed(lines))];
+  const mv = lines.map((l, i) => (l.moving ? i : -1)).filter((i) => i >= 0);
+  const m = mv.length, edges = `${"一兩三四五六"[m - 1] || ""}條邊`;
+  const route = m ? `${mv.map((i) => LINE_LABELS[i] + "爻").join("、")}在變：從${esc(ben.name)}沿${edges}走到 <b>${glyph(zhi)} ${esc(zhi.name)}</b>`
+    : `六爻都沒有變：這次只讀${esc(ben.name)}卦`;
+  $("focusHead").innerHTML = `<div class="hn"><span class="g">${glyph(ben)}</span><span class="n" id="focusName">${esc(ben.name)}</span><span class="seal2">本<br>卦</span></div>
+    <div class="route" id="focusRoute">${route}</div>`;
+  $("cubeNote").innerHTML = `<b>紅點</b>是你落下的地方（${esc(ben.name)}）。立方體上每一條邊＝改動一條爻。` +
+    (m ? `<i>綠線</i>是「變」：${m === 1 ? "這一爻" : "這幾爻"}一動，就沿著邊走到${esc(zhi.name)}＝這件事接下來會往哪裡變。`
+      : "這次沒有動爻，所以沒有綠線。") + (Object.keys(footprints).length > 1 ? "金色圈是你以前落過的卦。" : "");
+}
+
+// ---------- 結果 ----------
+function lineText(h, i) {
+  const l = h.lines[i];
+  return `<div class="text"><span class="lbl">${l.label}</span>${l.text}</div><div class="note">象曰：${l.xiang}</div>`;
+}
+function hexCard(h, cls, tag, movingIdx) {
+  const moving = (movingIdx || []).map((i) => lineText(h, i)).join("");
+  return `<div class="card ${cls}">
+    <div class="head"><div class="hx">${glyph(h)}</div>
+      <div><div class="tag">${tag}・第 ${h.number} 卦</div><div class="nm">${h.name}</div><div class="full">${fullName(h)}</div></div></div>
+    <div class="text"><span class="lbl">卦辭</span>${h.judgment}</div>
+    ${moving}
+    <details><summary>彖傳・大象</summary>
+      <div class="text"><span class="lbl">彖曰</span>${h.tuan}</div>
+      <div class="text"><span class="lbl">象曰</span>${h.daxiang}</div></details>
+  </div>`;
+}
+function renderResult() {
+  if (lines.length < 6) return;
+  const benI = prefixIndex(), zhiI = Yi.toIndex(Yi.changed(lines));
+  const ben = H[benI], zhi = H[zhiI];
+  const movingIdx = lines.map((l, i) => (l.moving ? i : -1)).filter((i) => i >= 0);
+  const rule = Yi.readingRule(lines);
+  const pick = (r) => {
+    const h = r.hex === "ben" ? ben : zhi;
+    if (r.part === "judgment") return `<div class="text"><span class="lbl">${h.name}・卦辭</span>${h.judgment}</div>`;
+    if (r.part === "extra") return `<div class="text"><span class="lbl">${h.extra.label}</span>${h.extra.text}</div>`;
+    return r.lines.map((i) => `<div class="text"><span class="lbl">${h.name}・${h.lines[i].label}</span>${h.lines[i].text}</div>`).join("");
+  };
+  const q = $("q").value.trim();
+  const walked = walkT >= 1;
+  const crisis = Yi.isCrisis(q)
+    ? `<div class="crisis" id="crisis">你不是一個人。現在就可以撥 <b>1925</b> 安心專線（24 小時，免付費），也可以撥 1995 生命線、1980 張老師。</div>` : "";
+  const health = Yi.isHealth(q) ? `<div class="crisis" id="healthNote">涉及健康的事，請以醫師的判斷為準；這裡的解讀是文化參考，不能取代就醫、檢查或用藥。</div>` : "";
+  let tiyong = "";
+  if (meihuaPlan) {
+    const t = Yi.tiYong(ben.bits, meihuaPlan.movingLine);
+    tiyong = `<div class="tiyong" id="tiyong">梅花易數・體用：體卦 ${TRI[t.tiTrigram].name}（${t.ti}）、用卦 ${TRI[t.yongTrigram].name}（${t.yong}）<span class="rel">${t.relation}</span><div class="note">動爻所在的經卦為「用」，代表所問之事；另一個經卦為「體」，代表問事的人。</div></div>`;
+  }
+  $("result").innerHTML = `
+    ${crisis}${health}
+    ${q ? `<div class="note" style="margin-bottom:10px">所問（${category || "未分類"}）：${esc(q)}</div>` : ""}
+    <div class="ai" id="ai" hidden></div>
+    <details id="hexMore"${document.body.classList.contains("focus") ? "" : " open"}><summary>卦象細節（原文、本卦與之卦、梅花體用、錯綜互）</summary>
+    ${tiyong}
+    <div class="read"><div class="rule">本次該讀（${rule.note}）</div>${pick(rule.primary)}${rule.secondary ? pick(rule.secondary) : ""}</div>
+    ${hexCard(ben, "ben", "本卦", movingIdx)}
+    ${movingIdx.length ? (walked ? hexCard(zhi, "zhi", `之卦・${movingIdx.length} 爻變`, [])
+      : `<div class="note" style="margin-bottom:14px">正沿著 ${movingIdx.length} 條邊走向之卦……</div>`) : ""}
+    <div class="note">在立方體中找出相關的卦：</div>
+    <div class="rel">
+      <button data-r="cuo">錯卦</button><button data-r="zong">綜卦</button><button data-r="hu">互卦</button>
+    </div>
+    <div class="relnote" id="relnote"></div></details>`;
+  $("result").style.display = "block";
+  renderFocusHead();
+  $("result").querySelectorAll(".rel button").forEach((b) => (b.onclick = () => toggleRel(b.dataset.r, ben)));
+  if (rel) markRel();
+  renderAI();
+}
+const REL_INFO = {
+  cuo: ["錯卦", (b) => Yi.cuo(b), "六爻全部陰陽互換，是立方體上離本卦最遠、正對面的那一點。"],
+  zong: ["綜卦", (b) => Yi.zong(b), "整卦上下顛倒，等於把立方體沿對稱面翻過去。"],
+  hu: ["互卦", (b) => Yi.hu(b), "取二到四爻為下卦、三到五爻為上卦，看卦的內部結構。"],
+};
+function toggleRel(key, ben) {
+  if (rel && rel.key === key) { rel = null; $("relnote").textContent = ""; markRel(); return; }
+  const [tag, fn, note] = REL_INFO[key];
+  const idx = Yi.toIndex(fn(ben.bits)), h = H[idx];
+  const dist = (() => { let x = idx ^ Yi.toIndex(ben.bits), c = 0; while (x) { c += x & 1; x >>= 1; } return c; })();
+  rel = { key, tag, index: idx };
+  $("relnote").innerHTML = `${glyph(h)} ${h.name}（${fullName(h)}）：${note}${idx === Yi.toIndex(ben.bits) ? "這一卦的綜卦就是自己。" : `與本卦相隔 ${dist} 條邊。`}`;
+  markRel();
+}
+function markRel() {
+  $("result").querySelectorAll(".rel button").forEach((b) => b.classList.toggle("on", !!rel && rel.key === b.dataset.r));
+}
+function showFp() {
+  const n = Object.values(footprints).reduce((a, b) => a + b, 0), k = Object.keys(footprints).length;
+  $("fp").textContent = n ? `　你已起卦 ${n} 次，走過 ${k} / 64 卦（金色圈）。` : "";
+}
+
+// ---------- 本機 AI：狀態判別＋解讀（P3；伺服器 server/yi_server.py，只連這台電腦上的 AI） ----------
+const STAGE_NAMES = { idea: "剛起念", progress: "進行中", stuck: "卡住", choice: "面臨抉擇", closing: "收尾" };
+const CONTROL_NAMES = { self: "自己", other: "對方", env: "環境" };
+// 每個選項的白話說明：AI 只幫忙預先選，最後由使用者確認（2026-11-29 Lee 裁定）
+const STAGE_HINTS = {
+  idea: "事情還沒開始，只是有這個想法或打算",
+  progress: "已經在做，目前還在走",
+  stuck: "做了或等了一段時間，推不動、停住了",
+  choice: "眼前有兩條以上的路，現在要選",
+  closing: "事情快結束了，在收尾、善後",
+};
+const CONTROL_HINTS = {
+  self: "接下來主要看你自己怎麼做",
+  other: "接下來主要看某個人或某個單位怎麼回應",
+  env: "接下來主要看大環境、時機或事情本身的條件",
+};
+// 免費版：同樣的介面路徑，改在瀏覽器裡回答（回傳形狀跟伺服器一樣，畫面不用分兩套）
+// 內容庫（web/library.js，約 0.9 MB）只有免費版要用，第一次解卦時才載入
+let libLoad = null;
+function needLibrary() {
+  if (window.LIBRARY) return Promise.resolve();
+  return libLoad || (libLoad = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "library.js"; s.onload = res; s.onerror = () => { libLoad = null; rej(new Error("library")); };
+    document.head.appendChild(s);
+  }));
+}
+async function apiLocal(path, body) {
+  if (path === "/api/state") {
+    const j = YiLocal.judgeLocal(body.question);
+    return { ok: true, stage: j.stage, control: j.control, why: j.why, topic: j.topic };
+  }
+  if (path === "/api/reading") {
+    try { await needLibrary(); } catch { return { ok: false, code: "server", message: "內容庫沒有載入成功，請重新整理頁面再試一次。" }; }
+    return YiLocal.readingLocal(body.lines, body.stage, body.control, body.category, body.topic, D, window.LIBRARY);
+  }
+  if (path === "/api/warm") return { ok: true };
+  return { ok: false, code: "static", message: "免費版沒有語音，只顯示文字。" };
+}
+const AI_WAIT_MS = FAST ? 60000 : 200000;     // 第一次要把模型從硬碟載入，實測約 94 秒
+const AI_MSG = {
+  server: "連不上這台電腦上的解讀程式，所以這次沒辦法替你判斷。",
+  timeout: "這台電腦上的 AI 太久沒有回應，所以這次沒辦法替你判斷。",
+};
+let ai = null, aiToken = 0, warmed = false;
+async function api(path, body, ms) {
+  if (STATIC) return apiLocal(path, body || {});
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal: ctl.signal });
+    const d = await r.json().catch(() => null);
+    return d && typeof d.ok === "boolean" ? d : { ok: false, code: "server", message: AI_MSG.server };
+  } catch (e) {
+    const t = e && e.name === "AbortError";
+    return { ok: false, code: t ? "timeout" : "server", message: t ? AI_MSG.timeout : AI_MSG.server };
+  } finally { clearTimeout(timer); }
+}
+async function startState() {
+  const tok = ++aiToken;
+  ai = { token: tok, status: "loading", stage: null, control: null, reading: null, slow: false };
+  setTimeout(() => { if (ai && ai.token === tok && ai.status === "loading") { ai.slow = true; renderAI(); } }, FAST ? 1500 : 4000);
+  const d = await api("/api/state", { category, question: $("q").value.trim() }, AI_WAIT_MS);
+  if (!ai || ai.token !== tok) return;
+  if (d.ok && STAGE_NAMES[d.stage] && CONTROL_NAMES[d.control]) {
+    Object.assign(ai, { status: "ready", aiStage: d.stage, aiControl: d.control, stage: d.stage, control: d.control, why: d.why || "", topic: d.topic || null });
+  } else {
+    Object.assign(ai, { status: "error", message: d.message || AI_MSG.server });
+  }
+  renderAI();
+  readySoon();
+}
+// 事先準備語音（P4）：卦象、階段、主導權都有了，就請伺服器先把會唸的句子合成好，按「解卦」時第一句直接播
+async function prepareVoice() {
+  if (!ai || lines.length < 6 || !STAGE_NAMES[ai.stage] || !CONTROL_NAMES[ai.control]) return;
+  const tok = ai.token, key = `${ai.stage}|${ai.control}`;
+  const d = await api("/api/voice/prepare", { lines: lines.map((l) => l.value), stage: ai.stage, control: ai.control, category, topic: ai.topic || null }, 15000);
+  if (!ai || ai.token !== tok || key !== `${ai.stage}|${ai.control}`) return;
+  ai.prep = d.ok ? d : null;
+}
+// 處境判斷好、六爻也起完，就自動解卦（不等使用者確認）；先等語音準備好第一句，解卦時才能馬上出聲
+function autoRead() {
+  if (ai && ai.status === "ready" && !ai.editing && lines.length === 6 && !ai.reading) doReading();
+}
+async function doReading() {
+  if (!ai || lines.length < 6 || !STAGE_NAMES[ai.stage] || !CONTROL_NAMES[ai.control]) return;   // 邏輯層再擋一次
+  if (ai.reading && ai.reading.status === "loading") return;
+  const tok = ai.token;
+  stopVoice();
+  voiceMetrics.clickAt = performance.now();
+  voiceMetrics.firstSoundMs = null;
+  ai.reading = { status: "loading" };
+  ai.editing = false;
+  const p = ai.prep;
+  if (p && p.available && p.speakable && p.first) startVoiceEarly(p);   // 第一句已事先合成：先唸，AI 同時寫「對到你的事」那句
+  renderAI();
+  const d = await api("/api/reading", { lines: lines.map((l) => l.value), stage: ai.stage, control: ai.control, category,
+    question: $("q").value.trim(), topic: ai.topic || null }, AI_WAIT_MS);
+  if (!ai || ai.token !== tok) return;
+  ai.reading = d.ok ? { status: "done", data: d } : { status: "error", message: d.message || AI_MSG.server };
+  renderAI();
+  if (d.ok && d.voice && d.voice.available) attachVoice(d.voice);
+  else endEarlyVoice(d.ok && d.voice ? d.voice.message : "");
+}
+// ---------- P7 漫畫解卦師：每一段語音一格；開場作揖、本卦讀卷、動爻指點、之卦收手 ----------
+let viewMode = "brief";   // 預設「重點」（解卦＋解方）；漫畫、完整原文用切換鈕
+const POSE_BY_ROLE = { 開頭: "greet", 現況: "read", 轉折: "point", 走向: "close" };
+function comicPanels(r) {
+  // 跟伺服器 speech_segments 同一套分段：開頭一格，其餘每個段落一格（part 編號＝格子編號－1）
+  const mp = r.parts.find((p) => p.main);   // 開場格跟語音開頭一樣：開頭句、直接回答、主導權句
+  const panels = [{ part: -1, role: "開頭", cap: "解卦師", text: [r.headline, mp && mp.verdict, r.control_line].filter(Boolean).join("") }];
+  r.parts.forEach((p, i) => {
+    const text = r.link && p.main ? r.link : (p.text || p.missing_note || "");   // 跟語音同一句：主段有 AI 對到問事的那句就用它
+    panels.push({ part: i, role: p.role, cap: `${p.role}・${p.name}${p.label}`, text });
+  });
+  return panels;
+}
+function comicHTML(r, withVoice) {
+  const ps = comicPanels(r);
+  const playing = withVoice && voice && !voice.done && !voice.error;
+  return `<div class="comic" id="comic" data-panels="${ps.length}">${ps.map((p, k) => {
+    const wide = ps.length % 2 === 1 && k === ps.length - 1;   // 奇數格時最後一格橫跨兩欄
+    const hidden = playing && voice.idx >= 0 && !panelReached(p.part);
+    return `<div class="panel${wide ? " wide" : ""}" data-part="${p.part}" data-pose="${POSE_BY_ROLE[p.role]}">
+      <img src="comic/${POSE_BY_ROLE[p.role]}.jpg" alt="解卦師・${esc(p.role)}">
+      <div class="cap">${esc(p.cap)}</div>
+      <div class="bubble${hidden ? " wait" : ""}">${hidden ? "……" : esc(p.text)}</div></div>`;
+  }).join("")}</div><div class="comic-credit">解卦師插畫：本機 AI 生成（水墨淡彩）</div>`;
+}
+function panelReached(part) {
+  // 語音唸到（或唸過）這一格才把泡泡打開；沒有語音時全部直接顯示
+  if (!voice || voice.idx < 0) return false;
+  const cur = voice.sentences[voice.idx];
+  const order = [...new Set(voice.sentences.map((s) => s.part))];
+  return order.indexOf(part) <= order.indexOf(cur ? cur.part : -1);
+}
+// ---------- 重點檢視（2026-11-29 Lee：「真的要看的是解卦跟解方」）：解卦一卡、解方一卡，其他收起來 ----------
+function briefHTML(r, d) {
+  const main = r.parts.findIndex((p) => p.main);
+  const mainText = main >= 0 ? (r.link || r.parts[main].text || r.parts[main].missing_note || "") : "";
+  const ben = H[prefixIndex()], zhi = H[Yi.toIndex(Yi.changed(lines))];
+  const route = ben === zhi ? `${ben.name}卦` : `${ben.name}卦 → ${zhi.name}卦`;
+  const others = r.parts.map((p, i) => ({ p, i })).filter(({ i }) => i !== main)
+    .map(({ p, i }) => `<div class="part" data-i="${i}"><span class="role">${esc(p.role)}・${esc(p.name)}${esc(p.label)}</span>
+      <span class="ptext">${esc(p.text || p.missing_note || "")}</span></div>`).join("");
+  // 第一眼：本卦 → 之卦的卦符與卦名並排（算命網站共通做法：先給卦名，再給一句結論）
+  const hx = (h, tag) => `<div class="bhex"><span class="g">${glyph(h)}</span><span class="n">${esc(h.name)}</span><span class="t">${tag}</span></div>`;
+  const top = `<div class="bhexes" id="briefHex">${hx(ben, "本卦")}${ben === zhi ? "" : `<span class="arrow">→</span>${hx(zhi, "之卦")}`}</div>`;
+  // 一句話＝這次主要讀的那段原文（爻辭或卦辭），字數不定，字級跟著長短調
+  const mp = main >= 0 ? r.parts[main] : null, orig = mp ? (mp.original || "") : "";
+  const gsize = orig.length <= 8 ? 54 : orig.length <= 14 ? 44 : orig.length <= 24 ? 34 : 27;
+  const gold = mp && orig ? `<div class="kicker">一句話・${esc(mp.name)}${esc(mp.label)}</div><div class="gold" id="goldLine" style="font-size:${gsize}px">${esc(orig)}</div>` : "";
+  const master = `<figure class="master" id="master"><img src="comic/read.jpg" alt="解卦師">
+    <figcaption class="mbub" id="masterBubble" data-rest="${esc(orig || r.headline)}">${esc(orig || r.headline)}</figcaption>
+    <div class="mcap">解卦師插畫：本機 AI 生成</div></figure>`;
+  // 直接回答：原文的吉凶用白話講出來（寫法 D，2026-11-29 Lee：「回答太含糊」）；還沒改寫的卦沒有這一欄
+  const answer = mp && mp.verdict ? `<div class="answer" id="answer"><div class="btitle">直接回答</div><div class="atext">${esc(mp.verdict)}</div></div>` : "";
+  return `<div class="brief" id="brief"><div class="bmain">${top}${gold}${answer}
+    <div class="bcard" id="jieGua"><div class="btitle">解卦<span class="route">${esc(route)}</span></div>
+      <div class="headline" id="headline">${esc(r.headline)}</div>
+      ${r.control_line ? `<div class="ctl">${esc(r.control_line)}</div>` : ""}</div>
+    <div class="bcard fang${main >= 0 ? " part" : ""}" id="jieFang"${main >= 0 ? ` data-i="${main}"` : ""}>
+      <div class="btitle">解方<span class="route">${main >= 0 ? esc(`${r.parts[main].role}・${r.parts[main].name}${r.parts[main].label}`) : ""}</span></div>
+      <div class="fangtext">${esc(mainText)}</div></div>
+    ${mp ? whyHTML(mp) : ""}
+    ${others ? `<div class="bothers" id="briefOthers"><div class="btitle sm">其他段落</div>${others}</div>` : ""}
+    <div class="note">吉凶只來自原文與內容庫；AI 只負責讀你的處境、把內容對到你問的事。原文在「完整（含原文）」。</div></div>${master}</div>`;
+}
+// 為什麼這樣說（2026-11-29 Lee：「沒解釋到卦詞跟卦的關係」）：卦怎麼組成 → 這一爻在什麼位置 → 原文逐句是什麼意思
+// 卦的組成與爻位是固定算法（64 卦都有）；把它們接到爻辭的那句（why）與逐句意思（image）來自內容庫，改寫過的卦才有
+function lineIndexOf(label) {
+  if (/^初/.test(label)) return 0;
+  if (/^上/.test(label)) return 5;
+  const k = "二三四五".indexOf(String(label)[1]);
+  return k >= 0 ? k + 1 : -1;   // 卦辭、用九、用六不是單一爻
+}
+function whyHTML(p) {
+  const h = D.hexagrams[p.hex - 1], T = Yi.TRIGRAM_MEANING;
+  const comp = `上面是${h.upper}（${T[h.upper]}），下面是${h.lower}（${T[h.lower]}）。`;
+  const li = lineIndexOf(p.label);
+  const rows = [`<div class="wrow"><span class="wk">這一卦</span><span>${esc(h.name)}：${esc(p.structure || comp)}</span></div>`];
+  if (li >= 0) rows.push(`<div class="wrow"><span class="wk">這一爻</span><span>${esc(p.label)}・${esc(Yi.lineFactsText(h.bits, li))}</span></div>`);
+  if (p.why) rows.push(`<div class="wrow"><span class="wk">對到原文</span><span id="whyLink">${esc(p.why)}</span></div>`);
+  const img = Array.isArray(p.image) && p.image.length ? `<table class="imgtab" id="imageTable"><tr><th>原文</th><th>意思</th></tr>${p.image
+    .map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>` : "";
+  return `<div class="why" id="whyBox"><div class="btitle">為什麼這樣說</div>${rows.join("")}${img}</div>`;
+}
+function readingHTML() {
+  const rd = ai.reading;
+  if (!rd) return "";
+  if (rd.status === "loading") return `${voice ? `<div class="voicebar" id="voiceBar"></div>` : ""}<div class="ai-msg" id="readingLoading" style="margin-top:12px">正在解卦……</div>`;
+  if (rd.status === "error") return `<div class="ai-err" id="readingError" role="alert" style="margin-top:12px">${esc(rd.message)}卦象原文在下方照常顯示，可以再按一次「解卦」。</div>`;
+  const d = rd.data;
+  if (d.coverage === "none") return `<div class="reading" id="reading"><div class="missing-note" id="notCollected">${esc(d.message)}</div></div>`;
+  const r = d.reading;
+  const notice = d.ai === "offline" ? `<div class="ai-err" id="readingNotice">${esc(d.message)}以下直接用內容庫的句子，沒有針對你的問句調整。</div>`
+    : d.ai === "partial" ? `<div class="ai-err" id="readingNotice">AI 這次沒有摘出你問的事，開頭改用類別稱呼；解讀內容照常。</div>` : "";
+  const parts = r.parts.map((p, i) => `<div class="part${p.in_library ? "" : " missing"}" data-i="${i}">
+      <div class="role">${esc(p.role)}・${esc(p.name)}${esc(p.label)}</div>
+      ${p.original ? `<div class="orig">${esc(p.original)}</div>` : ""}
+      ${p.text ? `<div class="ptext">${esc(p.text)}</div>` : `<div class="missing-note">${esc(p.missing_note || "")}</div>`}
+    </div>`).join("");
+  const vo = d.voice || {};
+  const vbar = vo.available ? `<div class="voicebar" id="voiceBar"></div>`
+    : `<div class="note" id="voiceOff" style="margin:8px 0">${esc(vo.message || "這次沒有語音。")}</div>`;
+  const toggle = `<div class="viewtoggle" id="viewToggle">${[["brief", "重點"], ["comic", "漫畫"], ["text", "完整（含原文）"]]
+    .map(([k, v]) => `<button data-view="${k}" class="${viewMode === k ? "on" : ""}">${v}</button>`).join("")}</div>`;
+  if (viewMode === "brief") return `<div class="reading" id="reading">${notice}${vbar}${toggle}${briefHTML(r, d)}</div>`;
+  if (viewMode === "comic") return `<div class="reading" id="reading">${notice}${vbar}${toggle}${comicHTML(r, !!vo.available)}
+    <div class="note" style="margin-top:12px">吉凶只來自原文與內容庫；AI 只負責讀你的處境、把內容對到你問的事。畫面是 AI 生成的插畫。</div></div>`;
+  return `<div class="reading" id="reading">${notice}${vbar}${toggle}
+    <div class="headline" id="headline">${esc(r.headline)}</div>
+    <div class="ctl" id="link">${esc(r.control_line || "")}${esc(r.link || "")}</div>
+    ${parts}
+    <div class="note" style="margin-top:12px">吉凶只來自原文與內容庫；AI 只負責讀你的處境、把內容對到你問的事。</div></div>`;
+}
+function renderAI() {
+  const box = $("ai");
+  if (!box) return;
+  if (!ai) { box.hidden = true; return; }
+  box.hidden = false;
+  let head;
+  if (ai.status === "loading") {
+    head = `<div class="ai-msg" id="aiLoading">正在讀你現在的處境……${ai.slow ? "<br>（這台電腦上的 AI 第一次啟動要先載入模型，約需 1～2 分鐘）" : ""}</div>`;
+  } else if (ai.status === "ready") {
+    const fixed = ai.stage !== ai.aiStage || ai.control !== ai.aiControl;
+    // 2026-11-29 Lee：「使用者問完問題後不需要再選甚麼自己對方，自動判斷後處理就可以」——判斷完直接解卦，改選項變成可有可無
+    head = `<div class="ai-read" id="aiState">${STATIC ? "依你的問句判斷" : "AI 判斷"}你現在是「${STAGE_NAMES[ai.aiStage]}」，主導權在「${CONTROL_NAMES[ai.aiControl]}」。${ai.why ? `<span class="why">（${esc(ai.why)}）</span>` : ""}</div>
+      <div class="note">${ai.editing ? (fixed ? `已改成你選的「${STAGE_NAMES[ai.stage]}」「${CONTROL_NAMES[ai.control]}」，按「解卦」重新解讀。` : "想改就點選，再按「解卦」重新解讀。")
+        : lines.length < 6 ? "起完卦就自動解卦。" : ""}</div>`;
+  } else {
+    head = `<div class="ai-err" id="aiError" role="alert">${esc(ai.message)}<br>你可以自己選階段和主導權，再按「解卦」；卦象原文在下方照常顯示。</div>`;
+  }
+  const chips = (names, key) => `<div class="chips" data-k="${key}">${Object.entries(names).map(([k, v]) => `<button data-v="${k}" class="${ai[key] === k ? "on" : ""}">${v}</button>`).join("")}</div>`;
+  const busyReading = !!ai.reading && ai.reading.status === "loading";
+  const can = ai.status !== "loading" && !!ai.stage && !!ai.control && !busyReading && lines.length === 6;
+  // 解卦完成後進「重點模式」：立方體縮小、起卦區收起、階段選項收成一行（可再點開改）
+  const done = !!ai.reading && ai.reading.status === "done";
+  setFocus(done);
+  if (done && !ai.editing) {
+    box.innerHTML = `<div class="ai-compact" id="aiCompact">你現在：「${STAGE_NAMES[ai.stage]}」・主導權「${CONTROL_NAMES[ai.control]}」
+      <button id="editState">改</button><button id="newQ">重新問一件事</button></div>` + readingHTML();
+    $("editState").onclick = () => { ai.editing = true; renderAI(); };
+    $("newQ").onclick = () => $("reset").click();
+    box.querySelectorAll("#viewToggle button").forEach((b) => (b.onclick = () => { viewMode = b.dataset.view; renderAI(); }));
+    renderVoice();
+    return;
+  }
+  // 重點模式下「重來」收起來了：改階段時也要留一個重新問的出口
+  const newQ = done ? `<button id="newQ" class="newq">重新問一件事</button>` : "";
+  // 選項只在兩種時候出現：AI 沒判斷出來（只好請使用者自己選）、使用者解卦後自己點「改」
+  const pick = ai.status === "error" || (ai.status === "ready" && ai.editing);
+  box.innerHTML = newQ + head + (!pick ? "" :
+    `<div class="pick-l">階段</div>${chips(STAGE_NAMES, "stage")}<div class="hint" id="stageHint">${ai.stage ? esc(STAGE_HINTS[ai.stage]) : "選一個最接近你現在的狀況"}</div>
+     <div class="pick-l">主導權</div>${chips(CONTROL_NAMES, "control")}<div class="hint" id="controlHint">${ai.control ? esc(CONTROL_HINTS[ai.control]) : "選這件事接下來主要由誰決定走向"}</div>
+     <button class="primary" id="jie"${can ? "" : " disabled"}>解卦</button>`) + readingHTML();
+  box.querySelectorAll(".chips button").forEach((b) => (b.onclick = () => {
+    if (busyReading) return;
+    ai[b.parentElement.dataset.k] = b.dataset.v; renderAI();
+    prepareVoice();
+  }));
+  if ($("jie")) $("jie").onclick = doReading;
+  if ($("newQ")) $("newQ").onclick = () => $("reset").click();
+  box.querySelectorAll("#viewToggle button").forEach((b) => (b.onclick = () => { viewMode = b.dataset.view; renderAI(); }));
+  renderVoice();
+}
+
+// ---------- P4 語音：常駐語音引擎逐句合成，這裡逐句播放；只唸白話，原文只用文字顯示 ----------
+const voiceMetrics = { clickAt: 0, firstSoundMs: null, played: [], walk: {} };   // 瀏覽器實測讀這裡
+let voice = null;
+function stopVoice() {
+  if (voice) { voice.stopped = true; if (voice.audio) voice.audio.pause(); }
+  if (voice && walkPath) walkT = 1;
+  voice = null;
+}
+async function fetchSentence(job, i) {
+  try {
+    const r = await fetch(`/api/voice/${job}/${i}`);
+    if ((r.headers.get("content-type") || "").startsWith("audio/")) return { url: URL.createObjectURL(await r.blob()) };
+    const d = await r.json().catch(() => null);
+    return { error: (d && d.message) || "這一句語音沒有合成出來，先停在這裡；文字照常顯示。" };
+  } catch { return { error: "連不上這台電腦上的解讀程式，語音先停止；文字照常顯示。" }; }
+}
+async function fetchSay(text) {
+  try {
+    const r = await fetch("/api/voice/say", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    if ((r.headers.get("content-type") || "").startsWith("audio/")) return { url: URL.createObjectURL(await r.blob()) };
+    const d = await r.json().catch(() => null);
+    return { error: (d && d.message) || "這一句語音沒有合成出來，先停在這裡；文字照常顯示。" };
+  } catch { return { error: "連不上這台電腦上的解讀程式，語音先停止；文字照常顯示。" }; }
+}
+function newVoice(fields) {
+  stopVoice();
+  voice = Object.assign({ job: null, sentences: [], label: "", drive: true, idx: -1, audio: null, stopped: false, done: false,
+    error: null, info: null, pending: false, early: false, wake: null, pre: {} }, fields);
+  voiceMetrics.played = []; voiceMetrics.walk = {};
+  if (walkPath && walkPath.length > 1 && voice.drive) walkT = 0;
+  renderVoice();
+  runVoice(voice);
+  return voice;
+}
+function playVoice(info) {
+  return newVoice({ job: info.job, sentences: info.sentences, label: info.label, drive: info.drive !== false, info });
+}
+function startVoiceEarly(prep) {
+  return newVoice({ sentences: [{ i: 0, text: prep.first, role: "開頭", part: -1 }], label: prep.label, pending: true, early: true });
+}
+// 解讀回來：第一句跟先唸的一樣就接著唸後面；不一樣（例如問句類型換了）就從頭唸
+function attachVoice(info) {
+  const v = voice;
+  if (v && v.pending && info.sentences.length && info.sentences[0].text === v.sentences[0].text) {
+    Object.assign(v, { job: info.job, sentences: info.sentences, label: info.label, drive: info.drive !== false, info, pending: false });
+    if (v.wake) v.wake();
+    renderVoice();
+  } else playVoice(info);
+}
+function endEarlyVoice(msg) {
+  const v = voice;
+  if (!v || !v.pending) return;
+  v.pending = false;
+  if (msg) v.error = msg;
+  if (v.wake) v.wake();
+}
+function fetchAt(v, i) {
+  if (!v.pre[i]) v.pre[i] = i === 0 && v.early ? fetchSay(v.sentences[0].text) : fetchSentence(v.job, i);
+  return v.pre[i];
+}
+async function runVoice(v) {
+  for (let i = 0; ; i++) {
+    while (i >= v.sentences.length && v.pending) {     // 解讀還沒回來：等它
+      await new Promise((res) => (v.wake = res));
+      if (v.stopped) return;
+    }
+    if (i >= v.sentences.length) break;
+    const got = await fetchAt(v, i);
+    if (v.stopped) return;
+    if (got.error) { v.error = v.error || got.error; break; }
+    if (i + 1 < v.sentences.length && v.job) fetchAt(v, i + 1);   // 這句在播，下一句先拿
+    v.idx = i; renderVoice();
+    const a = v.audio = new Audio(got.url);
+    await new Promise((res) => {
+      a.onplaying = () => { if (i === 0 && voiceMetrics.firstSoundMs === null) voiceMetrics.firstSoundMs = performance.now() - voiceMetrics.clickAt; };
+      a.onended = res;
+      a.onerror = () => { v.error = "這一句語音播放失敗，先停在這裡；文字照常顯示。"; res(); };
+      a.play().catch(() => { v.error = "瀏覽器擋下了自動播放，請按「重播」。"; res(); });
+    });
+    URL.revokeObjectURL(got.url);
+    if (v.stopped) return;
+    if (v.error) break;
+    voiceMetrics.played.push(i);
+    await sleep(FAST ? 60 : 220);
+  }
+  if (v.stopped) return;
+  v.done = !v.error;
+  if (walkPath) walkT = 1;
+  renderVoice();
+}
+// 走向之卦的那幾句：有轉折就在轉折時走，沒有轉折（例如三爻變）就在走向時走
+function walkSentences(v) {
+  const t = v.sentences.filter((s) => s.role === "轉折").map((s) => s.i);
+  return t.length ? t : v.sentences.filter((s) => s.role === "走向").map((s) => s.i);
+}
+function voiceWalkT() {
+  const v = voice;
+  if (!v || !v.drive || !walkPath || walkPath.length < 2) return null;
+  if (v.done || v.error) return 1;
+  if (v.pending) return 0;                 // 解讀還沒回來，先停在本卦
+  const W = walkSentences(v);
+  if (!W.length) return null;
+  if (v.idx < W[0]) return 0;
+  if (v.idx > W[W.length - 1]) return 1;
+  const pos = W.filter((i) => i < v.idx).length;
+  const a = v.audio, frac = a && a.duration && isFinite(a.duration) ? Math.min(1, a.currentTime / a.duration) : 0;
+  return W.includes(v.idx) ? (pos + frac) / W.length : pos / W.length;
+}
+function logVoiceWalk() {
+  if (!voice || voice.idx < 0) return;
+  const k = voice.idx, m = voiceMetrics.walk[k] || [Infinity, -Infinity];
+  voiceMetrics.walk[k] = [Math.min(m[0], walkT), Math.max(m[1], walkT)];
+}
+function renderVoice() {
+  const bar = $("voiceBar");
+  document.querySelectorAll("#reading .speaking").forEach((e) => e.classList.remove("speaking"));
+  if (!bar) return;
+  const info = (voice && voice.info) || (ai && ai.reading && ai.reading.data && ai.reading.data.voice) || null;
+  const v = voice;
+  const label = (v && v.label) || (info && info.label) || "";
+  const prog = !v ? "" : v.error ? esc(v.error) : v.done ? "唸完了" : v.idx < 0 ? "準備語音中……" : `第 ${v.idx + 1}／${v.sentences.length} 句`;
+  bar.innerHTML = `${label ? `<span class="vlabel" id="voiceLabel">${esc(label)}</span>` : ""}
+    <button id="vbtn">${v && !v.done && !v.error ? "停止" : "重播"}</button><span id="vprog">${prog}</span>`;
+  $("vbtn").onclick = () => { if (v && !v.done && !v.error) { stopVoice(); renderVoice(); } else if (info) playVoice(info); };
+  const s = v && v.sentences[v.idx];
+  if (s && !v.done) {
+    const el = s.part < 0 ? $("headline") : document.querySelector(`#reading .part[data-i="${s.part}"]`);
+    if (el) el.classList.add("speaking");
+  }
+  const mb = $("masterBubble");   // 重點檢視右邊的解卦師：唸到哪句，泡泡就顯示哪句
+  if (mb) mb.textContent = s && !v.done ? s.text : mb.dataset.rest;
+  renderComicSync();
+}
+function renderComicSync() {
+  // 漫畫格跟語音同步：正在唸的那格亮框，還沒唸到的格子變淡、泡泡先不打開；唸完或沒語音時全部打開
+  const playing = voice && !voice.done && !voice.error && voice.idx >= 0;
+  const cur = playing ? voice.sentences[voice.idx] : null;
+  const r = ai && ai.reading && ai.reading.data && ai.reading.data.reading;
+  if (!r) return;
+  const texts = Object.fromEntries(comicPanels(r).map((p) => [p.part, p.text]));
+  document.querySelectorAll("#comic .panel").forEach((el) => {
+    const part = Number(el.dataset.part), reached = !playing || panelReached(part);
+    el.classList.toggle("speaking", !!cur && cur.part === part);
+    el.classList.toggle("dim", playing && !reached);
+    const b = el.querySelector(".bubble");
+    b.classList.toggle("wait", !reached);
+    b.textContent = reached ? texts[part] : "……";
+  });
+}
+
+resize(); renderLines(); showFp(); requestAnimationFrame(tick);
+if (!consentValid()) openConsent();
+</script>
+<script type="module" src="cube3d.js"></script>
+</body>
+</html>

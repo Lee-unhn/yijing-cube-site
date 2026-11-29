@@ -1,0 +1,9 @@
+Copyright (c) 2026 JasonLee. All rights reserved.
+
+The text of the Zhouyi (I Ching) classic is in the public domain.
+All other content in this repository — the plain-language readings, content library,
+illustrations, and application code — may not be copied, modified, or redistributed
+without written permission.
+
+Third-party software:
+- three.js — MIT License, see vendor/three/LICENSE.
