@@ -82,10 +82,12 @@ class Cube {
   // 回傳每個點在畫面上的位置 {x,y,z,k}，主程式拿來畫字與滑鼠提示
   frame(st) {
     const { pos, count } = st, ext = st.extent;
+    // 畫布被隱藏時大小是 0（首頁不顯示立方體）：不畫。2026-12-01 抓到：大小 0 時鏡頭距離算成無限大，之後永遠是無效數字、小地圖一片空白
+    if (!(this.w > 1 && this.h > 1)) return [];
     this.group.rotation.set(st.pitch, st.yaw, 0);
     // 鏡頭距離跟著立方體大小走；解卦後拉近一點
     const want = 4.3 * ext * (st.zoom || 1) / Math.min(1, this.cam.aspect);
-    this.dist = this.dist === null ? want : this.dist + (want - this.dist) * .08;
+    this.dist = this.dist === null || !Number.isFinite(this.dist) ? want : this.dist + (want - this.dist) * .08;
     this.cam.position.set(0, 0, this.dist); this.cam.lookAt(0, 0, 0);
     // 霧跟著鏡頭距離走：近的那半邊清楚、遠的那半邊淡進宣紙（寫死距離時，窄欄裡鏡頭一拉遠整個立方體都會被霧蓋掉）
     this.scene.fog.near = this.dist - ext * .2; this.scene.fog.far = this.dist + ext * 2.6;

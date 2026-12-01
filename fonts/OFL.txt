@@ -1,0 +1,5 @@
+LXGW WenKai TC（霞鶩文楷 TC）v1.530 子集，來源 https://github.com/lxgw/LXGWWenKaiTC
+Copyright 2021–2026 LXGW. Licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org/
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org
